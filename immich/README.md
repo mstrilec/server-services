@@ -45,7 +45,7 @@ sudo iptables -S DOCKER-USER | grep -c immich-net        # 7
 ### 2. Встановлення (без sudo)
 
 ```sh
-git clone <repo> ~/services          # або скопіювати папку server-services
+git clone https://github.com/mstrilec/server-services.git ~/services
 cd ~/services/immich
 cp .env.example .env && chmod 600 .env
 sed -i "s/^DB_PASSWORD=$/DB_PASSWORD=$(openssl rand -hex 24)/" .env
