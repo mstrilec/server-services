@@ -1,0 +1,9 @@
+# Секрети
+.env
+*.env
+!*.env.example
+
+# Дані сервісів (живуть лише на сервері)
+immich/library/
+immich/postgres/
+immich/cache/

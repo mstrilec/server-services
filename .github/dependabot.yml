@@ -1,0 +1,12 @@
+version: 2
+updates:
+  # Образи Immich: server і machine-learning мають бути однієї версії, тому одна група.
+  # PR — це нагадування прочитати release notes (бувають breaking changes), а не автозлиття.
+  - package-ecosystem: docker-compose
+    directory: /immich
+    schedule:
+      interval: weekly
+    groups:
+      immich:
+        patterns:
+          - '*'

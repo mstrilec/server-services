@@ -1,0 +1,101 @@
+# Immich — фото й відео (заміна Google Photos). Див. immich/README.md.
+# Основа: офіційний docker-compose.yml з релізу v4.0.0, з нашими змінами (позначені «НАШЕ»).
+#
+# Зупиняти через `docker compose stop`, НЕ `down`: down видаляє контейнери, і панель їх не бачить.
+# Версії закріплені тегом і digest; оновлює Dependabot (PR), перед злиттям читати release notes.
+name: immich
+
+x-logging: &logging
+  # НАШЕ: обмеження логів, як у панелі й Minecraft.
+  driver: json-file
+  options:
+    max-size: '50m'
+    max-file: '3'
+
+services:
+  immich-server:
+    container_name: immich_server
+    image: ghcr.io/immich-app/immich-server:v4.0.0@sha256:88829492f94adbfd74200408039fb0be870ebeff1c374976a55a8bfdc7f90ed0
+    volumes:
+      # Шлях до фото задається в .env (UPLOAD_LOCATION), цей рядок не міняти.
+      - ${UPLOAD_LOCATION:?UPLOAD_LOCATION не задано в immich/.env}:/data
+      - ./cache:/cache
+      - /etc/localtime:/etc/localtime:ro
+    env_file:
+      - .env
+    ports:
+      # НАШЕ: доступ із домашньої мережі (і з tailnet) на http://192.168.0.222:2283.
+      # Увага: опубліковані Docker-порти ОБХОДЯТЬ UFW. Назовні в інтернет порт не виходить лише тому,
+      # що роутер його не прокидає. Не додавати 2283 у проброс на роутері.
+      - '2283:2283'
+    depends_on:
+      - redis
+      - database
+    # НАШЕ: unless-stopped замість always — після `docker compose stop` контейнери не
+    # піднімуться самі навіть після ребуту сервера (always підняв би).
+    restart: unless-stopped
+    mem_limit: 3g
+    security_opt:
+      - no-new-privileges:true
+    logging: *logging
+    healthcheck:
+      disable: false
+
+  immich-machine-learning:
+    container_name: immich_machine_learning
+    # Розпізнавання облич і пошук за описом на CPU (у i5-9400F немає вбудованої графіки).
+    image: ghcr.io/immich-app/immich-machine-learning:v4.0.0@sha256:bf48002b2d1a0e0a63fd4c9d9f43e554fc92c3f488bcf11952f3efe33fb5ca87
+    volumes:
+      - model-cache:/cache
+    env_file:
+      - .env
+    restart: unless-stopped
+    mem_limit: 3g
+    security_opt:
+      - no-new-privileges:true
+    logging: *logging
+    healthcheck:
+      disable: false
+
+  redis:
+    container_name: immich_redis
+    image: docker.io/valkey/valkey:9@sha256:3add1a336a920ea54770a001ab6feb3da5fceea96a40373a3a2cd469b815f0b7
+    healthcheck:
+      test: redis-cli ping | grep -q PONG || exit 1
+    restart: unless-stopped
+    mem_limit: 256m
+    security_opt:
+      - no-new-privileges:true
+    logging: *logging
+
+  database:
+    container_name: immich_postgres
+    image: ghcr.io/immich-app/postgres:19-vectorchord1.5.0@sha256:a1c18549fff597b92a7b7dbe25aac3f0a284195b2ca49d89a5fb15a1a226e0c3
+    environment:
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD не задано в immich/.env}
+      POSTGRES_USER: ${DB_USERNAME}
+      POSTGRES_DB: ${DB_DATABASE_NAME}
+      POSTGRES_INITDB_ARGS: '--data-checksums'
+      # База лежить на NVMe. Якщо колись переїде на HDD — розкоментувати.
+      # DB_STORAGE_TYPE: 'HDD'
+    volumes:
+      # Шлях до бази задається в .env (DB_DATA_LOCATION), цей рядок не міняти. Лише локальний SSD.
+      - ${DB_DATA_LOCATION:?DB_DATA_LOCATION не задано в immich/.env}:/var/lib/postgresql/data
+    shm_size: 128mb
+    restart: unless-stopped
+    # Документація Immich: при ліміті Postgres потрібно щонайменше 2 ГБ.
+    mem_limit: 2g
+    security_opt:
+      - no-new-privileges:true
+    logging: *logging
+    healthcheck:
+      disable: false
+
+volumes:
+  model-cache:
+
+networks:
+  default:
+    driver_opts:
+      # НАШЕ: стале ім'я моста, щоб docker-lan-egress (server-shell) не пускав Immich у LAN і tailnet.
+      com.docker.network.bridge.name: immich-net
